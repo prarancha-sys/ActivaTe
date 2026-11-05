@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "764023461506",
+    "project_id": "activate-f0342",
+    "storage_bucket": "activate-f0342.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:764023461506:android:60a66f8a49a296b9a8c69b",
+        "android_client_info": {
+          "package_name": "com.example.activate"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_wAgbv44GoFntU7QyPku1E_SEAVuMAso"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
