@@ -25,14 +25,12 @@ fun MayorScreen(
     val auth = remember { FirebaseAuth.getInstance() }
     val idUsuario = auth.currentUser?.uid ?: ""
 
-    // Listas para almacenar los datos de la nube
     var listaActividades by remember { mutableStateOf(listOf<Actividad>()) }
-    var listaInscripciones by remember { mutableStateOf(listOf<String>()) } // Guardará los IDs de los talleres ya apuntados
+    var mapaInscripciones by remember { mutableStateOf(mapOf<String, String>()) } // id_actividad -> id_inscripcion
     var mensajeCarga by remember { mutableStateOf("Cargando talleres disponibles...") }
 
-    // Escuchar los datos de Firebase en tiempo real
     LaunchedEffect(Unit) {
-        // 1. Traer actividades disponibles
+        // 1. Escuchar actividades en tiempo real
         db.collection("actividades").addSnapshotListener { snapshot, _ ->
             if (snapshot != null) {
                 val actividades = snapshot.documents.mapNotNull { doc ->
@@ -45,14 +43,16 @@ fun MayorScreen(
             }
         }
 
-        // 2. Traer las inscripciones del usuario actual para saber a cuáles ya está apuntado
+        // 2. Escuchar inscripciones del usuario en tiempo real
         db.collection("inscripciones")
             .whereEqualTo("id_usuario", idUsuario)
             .addSnapshotListener { snapshot, _ ->
                 if (snapshot != null) {
-                    listaInscripciones = snapshot.documents.mapNotNull { doc ->
-                        doc.getString("id_actividad")
-                    }
+                    mapaInscripciones = snapshot.documents.mapNotNull { doc ->
+                        val idAct = doc.getString("id_actividad")
+                        val idIns = doc.id
+                        if (idAct != null) idAct to idIns else null
+                    }.toMap()
                 }
             }
     }
@@ -74,9 +74,7 @@ fun MayorScreen(
     ) { paddingValues ->
         if (listaActividades.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
                 contentAlignment = Alignment.Center
             ) {
                 Text(text = mensajeCarga, fontSize = 20.sp, fontWeight = FontWeight.Medium)
@@ -88,10 +86,11 @@ fun MayorScreen(
                     .padding(paddingValues)
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(bottom = 80.dp) // <-- AQUÍ SE PONE EL SCROLL EXTRA
             ) {
                 items(listaActividades) { actividad ->
-                    val yaInscrito = listaInscripciones.contains(actividad.id_actividad)
+                    val idInscripcionExistente = mapaInscripciones[actividad.id_actividad]
+                    val yaInscrito = idInscripcionExistente != null
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -125,39 +124,56 @@ fun MayorScreen(
                                 modifier = Modifier.padding(bottom = 16.dp)
                             )
 
-                            // Botón de Inscripción adaptado (Grande y accesible)
-                            Button(
-                                onClick = {
-                                    if (!yaInscrito && actividad.plazas > 0) {
-                                        val idInscripcion = db.collection("inscripciones").document().id
-                                        val fechaHoy = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
+                            if (!yaInscrito) {
+                                Button(
+                                    onClick = {
+                                        if (actividad.plazas > 0) {
+                                            val idInscripcion = db.collection("inscripciones").document().id
+                                            val fechaHoy = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
 
-                                        val nuevaInscripcion = Inscripcion(
-                                            id_inscripcion = idInscripcion,
-                                            id_usuario = idUsuario,
-                                            id_actividad = actividad.id_actividad,
-                                            fecha_registro = fechaHoy
-                                        )
+                                            val nuevaInscripcion = Inscripcion(
+                                                id_inscripcion = idInscripcion,
+                                                id_usuario = idUsuario,
+                                                id_actividad = actividad.id_actividad,
+                                                fecha_registro = fechaHoy
+                                            )
 
-                                        // Guardar inscripción y restar plaza en lote (Atómico)
-                                        db.collection("inscripciones").document(idInscripcion).set(nuevaInscripcion)
-                                        db.collection("actividades").document(actividad.id_actividad)
-                                            .update("plazas", actividad.plazas - 1)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(55.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (yaInscrito) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
-                                ),
-                                enabled = !yaInscrito && actividad.plazas > 0
-                            ) {
-                                Text(
-                                    text = if (yaInscrito) "¡Ya estás apuntado!" else "Inscribirme en este taller",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                            db.collection("inscripciones").document(idInscripcion).set(nuevaInscripcion)
+                                            db.collection("actividades").document(actividad.id_actividad)
+                                                .update("plazas", actividad.plazas - 1)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(55.dp),
+                                    enabled = actividad.plazas > 0
+                                ) {
+                                    Text(
+                                        text = if (actividad.plazas > 0) "Inscribirme en este taller" else "Taller Completo",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        if (idInscripcionExistente != null) {
+                                            db.collection("inscripciones").document(idInscripcionExistente).delete()
+                                                .addOnSuccessListener {
+                                                    db.collection("actividades").document(actividad.id_actividad)
+                                                        .update("plazas", actividad.plazas + 1)
+                                                }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(55.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Anular mi inscripción",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

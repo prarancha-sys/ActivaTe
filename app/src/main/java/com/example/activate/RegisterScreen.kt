@@ -25,13 +25,17 @@ fun RegisterScreen(
     var apellidos by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var rol by remember { mutableStateOf("mayor") } // Por defecto es "mayor"
+    var rol by remember { mutableStateOf("mayor") } // "mayor" o "admin"
+    var pinAdmin by remember { mutableStateOf("") } // Guardará el PIN que escriba el usuario
     var errorMessage by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
 
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
+
+    // El PIN secreto que exigiremos para poder ser Administrador
+    val pinSecretoValido = "1234"
 
     Column(
         modifier = Modifier
@@ -84,21 +88,16 @@ fun RegisterScreen(
         )
 
         // Selector de Rol (Accesible y claro)
-        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             OutlinedTextField(
-                value = if (rol == "mayor") "Soy una Persona Mayor" else "Soy Personal del Centro (Admin)",
+                value = if (rol == "mayor") "Usuario" else "Personal del Centro (Admin)",
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Tipo de Usuario", fontSize = 18.sp) },
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = LocalTextStyle.current.copy(fontSize = 18.sp),
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                )
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
             )
-            // Capa invisible encima para capturar el click de forma amplia
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -110,14 +109,29 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth(0.85f)
             ) {
                 DropdownMenuItem(
-                    text = { Text("Soy una Persona Mayor", fontSize = 18.sp) },
-                    onClick = { rol = "mayor"; expanded = false }
+                    text = { Text("Usuario", fontSize = 18.sp) },
+                    onClick = { rol = "mayor"; expanded = false; errorMessage = "" }
                 )
                 DropdownMenuItem(
-                    text = { Text("Soy Personal del Centro (Admin)", fontSize = 18.sp) },
-                    onClick = { rol = "admin"; expanded = false }
+                    text = { Text("Personal del Centro (Admin)", fontSize = 18.sp) },
+                    onClick = { rol = "admin"; expanded = false; errorMessage = "" }
                 )
             }
+        }
+
+        // CAMPO CLAVE: Si selecciona "admin", aparece mágicamente el campo del PIN de seguridad
+        if (rol == "admin") {
+            OutlinedTextField(
+                value = pinAdmin,
+                onValueChange = { pinAdmin = it },
+                label = { Text("PIN de Seguridad del Centro", fontSize = 18.sp) },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+                textStyle = LocalTextStyle.current.copy(fontSize = 20.sp),
+                visualTransformation = PasswordVisualTransformation(), // Oculta el PIN con puntitos
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number) // Teclado numérico rápido
+            )
+        } else {
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (errorMessage.isNotEmpty()) {
@@ -132,36 +146,42 @@ fun RegisterScreen(
         Button(
             onClick = {
                 if (nombre.isNotEmpty() && apellidos.isNotEmpty() && email.isNotEmpty() && password.isNotEmpty()) {
-                    isLoading = true
-                    errorMessage = ""
 
-                    // 1. Crear el usuario en Firebase Auth
-                    auth.createUserWithEmailAndPassword(email.trim(), password.trim())
-                        .addOnCompleteListener { task ->
-                            if (task.isSuccessful) {
-                                val userId = auth.currentUser?.uid ?: ""
-                                val nuevoUsuario = Usuario(
-                                    id_usuario = userId,
-                                    nombre = nombre.trim(),
-                                    apellidos = apellidos.trim(),
-                                    rol = rol
-                                )
+                    // VALIDACIÓN DEL PIN: Si quiere ser admin y el PIN es incorrecto, lo frenamos en seco
+                    if (rol == "admin" && pinAdmin != pinSecretoValido) {
+                        errorMessage = "El PIN de seguridad del centro es incorrecto."
+                    } else {
+                        isLoading = true
+                        errorMessage = ""
 
-                                // 2. Guardar el perfil con su rol en Cloud Firestore
-                                db.collection("usuarios").document(userId).set(nuevoUsuario)
-                                    .addOnSuccessListener {
-                                        isLoading = false
-                                        onRegisterSuccess() // Cuenta creada con éxito
-                                    }
-                                    .addOnFailureListener {
-                                        isLoading = false
-                                        errorMessage = "Error al registrar el perfil en la base de datos."
-                                    }
-                            } else {
-                                isLoading = false
-                                errorMessage = task.exception?.localizedMessage ?: "Error al registrarse."
+                        // 1. Crear el usuario en Firebase Auth
+                        auth.createUserWithEmailAndPassword(email.trim(), password.trim())
+                            .addOnCompleteListener { task ->
+                                if (task.isSuccessful) {
+                                    val userId = auth.currentUser?.uid ?: ""
+                                    val nuevoUsuario = Usuario(
+                                        id_usuario = userId,
+                                        nombre = nombre.trim(),
+                                        apellidos = apellidos.trim(),
+                                        rol = rol
+                                    )
+
+                                    // 2. Guardar el perfil en Cloud Firestore
+                                    db.collection("usuarios").document(userId).set(nuevoUsuario)
+                                        .addOnSuccessListener {
+                                            isLoading = false
+                                            onRegisterSuccess()
+                                        }
+                                        .addOnFailureListener {
+                                            isLoading = false
+                                            errorMessage = "Error al registrar el perfil en la base de datos."
+                                        }
+                                } else {
+                                    isLoading = false
+                                    errorMessage = task.exception?.localizedMessage ?: "Error al registrarse."
+                                }
                             }
-                        }
+                    }
                 } else {
                     errorMessage = "Por favor, completa todos los campos."
                 }

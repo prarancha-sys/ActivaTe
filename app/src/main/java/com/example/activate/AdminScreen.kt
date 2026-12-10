@@ -1,6 +1,8 @@
 package com.example.activate
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,7 +23,7 @@ fun AdminScreen(
     val db = remember { FirebaseFirestore.getInstance() }
     val auth = remember { FirebaseAuth.getInstance() }
 
-    // Variables para el formulario de creación de actividades
+    var idActividadEdicion by remember { mutableStateOf("") }
     var titulo by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
     var plazas by remember { mutableStateOf("") }
@@ -29,6 +31,18 @@ fun AdminScreen(
 
     var mensajeEstado by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+
+    var listaActividades by remember { mutableStateOf(listOf<Actividad>()) }
+
+    LaunchedEffect(Unit) {
+        db.collection("actividades").addSnapshotListener { snapshot, _ ->
+            if (snapshot != null) {
+                listaActividades = snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(Actividad::class.java)?.copy(id_actividad = doc.id)
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -45,114 +59,179 @@ fun AdminScreen(
             )
         }
     ) { paddingValues ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Top
+                .padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(bottom = 80.dp) // <-- AQUÍ SE PONE EL SCROLL EXTRA
         ) {
-            Text(
-                text = "Crear Nuevo Taller o Actividad",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(bottom = 20.dp),
-                color = MaterialTheme.colorScheme.secondary
-            )
+            item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (idActividadEdicion.isEmpty()) "Crear Nuevo Taller o Actividad" else "Modificar Taller Seleccionado",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        color = MaterialTheme.colorScheme.secondary
+                    )
 
-            // Campo: Título de la actividad
-            OutlinedTextField(
-                value = titulo,
-                onValueChange = { titulo = it },
-                label = { Text("Título del Taller", fontSize = 16.sp) },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                textStyle = LocalTextStyle.current.copy(fontSize = 18.sp)
-            )
+                    OutlinedTextField(
+                        value = titulo,
+                        onValueChange = { titulo = it },
+                        label = { Text("Título del Taller", fontSize = 16.sp) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 18.sp)
+                    )
 
-            // Campo: Fecha y hora
-            OutlinedTextField(
-                value = fecha,
-                onValueChange = { fecha = it },
-                label = { Text("Fecha y Hora (Ej: 12/11/2026 17:00)", fontSize = 16.sp) },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                textStyle = LocalTextStyle.current.copy(fontSize = 18.sp)
-            )
+                    OutlinedTextField(
+                        value = fecha,
+                        onValueChange = { fecha = it },
+                        label = { Text("Fecha y Hora", fontSize = 16.sp) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 18.sp)
+                    )
 
-            // Campo: Número de plazas disponibles
-            OutlinedTextField(
-                value = plazas,
-                onValueChange = { plazas = it },
-                label = { Text("Número de Plazas Libres", fontSize = 16.sp) },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                textStyle = LocalTextStyle.current.copy(fontSize = 18.sp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
+                    OutlinedTextField(
+                        value = plazas,
+                        onValueChange = { plazas = it },
+                        label = { Text("Número de Plazas Libres", fontSize = 16.sp) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 18.sp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
 
-            // Campo: Descripción larga
-            OutlinedTextField(
-                value = descripcion,
-                onValueChange = { descripcion = it },
-                label = { Text("Descripción del Taller", fontSize = 16.sp) },
-                modifier = Modifier.fillMaxWidth().height(120.dp).padding(bottom = 20.dp),
-                textStyle = LocalTextStyle.current.copy(fontSize = 18.sp)
-            )
+                    OutlinedTextField(
+                        value = descripcion,
+                        onValueChange = { descripcion = it },
+                        label = { Text("Descripción del Taller", fontSize = 16.sp) },
+                        modifier = Modifier.fillMaxWidth().height(100.dp).padding(bottom = 16.dp),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 18.sp)
+                    )
 
-            // Mensajes de éxito o error
-            if (mensajeEstado.isNotEmpty()) {
-                Text(
-                    text = mensajeEstado,
-                    fontSize = 16.sp,
-                    color = if (mensajeEstado.contains("éxito")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
+                    if (mensajeEstado.isNotEmpty()) {
+                        Text(
+                            text = mensajeEstado,
+                            fontSize = 16.sp,
+                            color = if (mensajeEstado.contains("éxito")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val plazasInt = plazas.toIntOrNull()
+                            if (titulo.isNotEmpty() && descripcion.isNotEmpty() && fecha.isNotEmpty() && plazasInt != null) {
+                                isLoading = true
+                                mensajeEstado = ""
+
+                                val id = if (idActividadEdicion.isEmpty()) db.collection("actividades").document().id else idActividadEdicion
+
+                                val actividadData = Actividad(
+                                    id_actividad = id,
+                                    titulo = titulo.trim(),
+                                    descripcion = descripcion.trim(),
+                                    plazas = plazasInt,
+                                    fecha = fecha.trim()
+                                )
+
+                                db.collection("actividades").document(id).set(actividadData)
+                                    .addOnSuccessListener {
+                                        isLoading = false
+                                        mensajeEstado = if (idActividadEdicion.isEmpty()) "¡Taller creado con éxito!" else "¡Taller modificado con éxito!"
+
+                                        idActividadEdicion = ""
+                                        titulo = ""
+                                        descripcion = ""
+                                        plazas = ""
+                                        fecha = ""
+                                    }
+                                    .addOnFailureListener {
+                                        isLoading = false
+                                        mensajeEstado = "Error al conectar con la base de datos."
+                                    }
+                            } else {
+                                mensajeEstado = "Por favor, rellena todos los campos correctamente."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(55.dp),
+                        enabled = !isLoading
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary)
+                        } else {
+                            Text(if (idActividadEdicion.isEmpty()) "Publicar Actividad" else "Guardar Cambios", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (idActividadEdicion.isNotEmpty()) {
+                        TextButton(onClick = {
+                            idActividadEdicion = ""
+                            titulo = ""
+                            descripcion = ""
+                            plazas = ""
+                            fecha = ""
+                            mensajeEstado = ""
+                        }) {
+                            Text("Cancelar edición y crear nuevo", fontSize = 16.sp)
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
+
+                    Text(
+                        text = "Talleres Publicados Actualmente",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    )
+                }
             }
 
-            // Botón para Guardar en la Nube
-            Button(
-                onClick = {
-                    val plazasInt = plazas.toIntOrNull()
-                    if (titulo.isNotEmpty() && descripcion.isNotEmpty() && fecha.isNotEmpty() && plazasInt != null) {
-                        isLoading = true
-                        mensajeEstado = ""
+            items(listaActividades) { actividad ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(text = actividad.titulo, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Fecha: ${actividad.fecha} | Plazas: ${actividad.plazas}", fontSize = 16.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        // Generamos un ID automático para el documento en Firebase
-                        val idActividad = db.collection("actividades").document().id
-
-                        val nuevaActividad = Actividad(
-                            id_actividad = idActividad,
-                            titulo = titulo.trim(),
-                            descripcion = descripcion.trim(),
-                            plazas = plazasInt,
-                            fecha = fecha.trim()
-                        )
-
-                        // Subimos los datos a la colección 'actividades' en Firestore
-                        db.collection("actividades").document(idActividad).set(nuevaActividad)
-                            .addOnSuccessListener {
-                                isLoading = false
-                                mensajeEstado = "¡Taller creado con éxito en la nube!"
-                                // Limpiamos el formulario para poder añadir otro
-                                titulo = ""
-                                descripcion = ""
-                                plazas = ""
-                                fecha = ""
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    idActividadEdicion = actividad.id_actividad
+                                    titulo = actividad.titulo
+                                    descripcion = actividad.descripcion
+                                    plazas = actividad.plazas.toString()
+                                    fecha = actividad.fecha
+                                    mensajeEstado = ""
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                            ) {
+                                Text("Modificar", fontSize = 16.sp)
                             }
-                            .addOnFailureListener {
-                                isLoading = false
-                                mensajeEstado = "Error al conectar con la base de datos."
+                            Button(
+                                onClick = {
+                                    db.collection("actividades").document(actividad.id_actividad).delete()
+                                        .addOnSuccessListener {
+                                            mensajeEstado = "Taller eliminado correctamente."
+                                        }
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) {
+                                Text("Eliminar", fontSize = 16.sp)
                             }
-                    } else {
-                        mensajeEstado = "Por favor, rellena todos los campos correctamente."
+                        }
                     }
-                },
-                modifier = Modifier.fillMaxWidth().height(55.dp),
-                enabled = !isLoading
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary)
-                } else {
-                    Text("Publicar Actividad", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
